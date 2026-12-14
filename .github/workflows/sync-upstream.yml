@@ -1,0 +1,51 @@
+name: Sync upstream
+
+# Keeps this fork level with github.com/iebb/cineplay without discarding local
+# commits: upstream is fast-forwarded when this branch has no extra work, and
+# merged when it does. A real conflict fails the run instead of rewriting
+# anything, so the fork never silently loses its own fixes.
+
+on:
+  schedule:
+    - cron: "25 20 * * *" # daily, 20:25 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out this fork
+        uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 0
+
+      - name: Merge upstream master
+        env:
+          UPSTREAM_REPOSITORY: iebb/cineplay
+          UPSTREAM_BRANCH: master
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "https://github.com/${UPSTREAM_REPOSITORY}.git"
+          git fetch --no-tags upstream "${UPSTREAM_BRANCH}:refs/remotes/upstream/${UPSTREAM_BRANCH}"
+          if git merge-base --is-ancestor "upstream/${UPSTREAM_BRANCH}" HEAD; then
+            echo "This fork already contains every upstream commit."
+            exit 0
+          fi
+          if git merge-base --is-ancestor HEAD "upstream/${UPSTREAM_BRANCH}"; then
+            echo "Fast-forwarding to upstream/${UPSTREAM_BRANCH}."
+            git merge --ff-only "upstream/${UPSTREAM_BRANCH}"
+          else
+            echo "Merging upstream/${UPSTREAM_BRANCH} into this fork."
+            git merge --no-edit "upstream/${UPSTREAM_BRANCH}"
+          fi
+          git push origin HEAD:master
