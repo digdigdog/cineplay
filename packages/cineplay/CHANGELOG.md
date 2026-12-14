@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Fix controls staying on screen after the pointer leaves once the progress or volume slider took focus from a mouse press: a pointer exit now hands focus back to the player, and a scrub that ends with the pointer already outside hides promptly.
 - Add `CineplayTheme` / `CineplayThemeData`: one inherited theme for the player chrome, settings menu, control buttons, and app-owned menus. `FVideoPlayer.chromeStyle`, `accentColor`, and `backgroundColor` are now optional overrides of the theme.
 - Replace the control glyphs with a rounded icon set, exposed as `CineplayIcon` / `CineplayGlyph` (adds `more`, `hideControls`, and `check`). Themes can swap individual glyphs with `glyphBuilder`.
 - Icon controls now show a circular hover and focus wash.

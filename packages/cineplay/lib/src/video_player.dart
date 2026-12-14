@@ -777,6 +777,11 @@ class _FVideoPlayerState extends State<FVideoPlayer>
   bool _resumeAfterScrub = false;
   bool _resumeAfterLifecycle = false;
   bool _controlsHaveFocus = false;
+  bool _controlsFocusFromPointer = false;
+
+  /// `null` until a pointer is seen: touch and keyboard never report hovering,
+  /// so only an observed exit counts as "the pointer is away".
+  bool? _pointerInside;
   bool _accessibleNavigation = false;
   bool _pictureInPictureRequestPending = false;
   double _volume = 1;
@@ -1459,14 +1464,27 @@ class _FVideoPlayerState extends State<FVideoPlayer>
     if (_controlsHaveFocus == focused) return;
     _controlsHaveFocus = focused;
     if (focused) {
+      // Remember what put focus inside the chrome. Sliders focus themselves on
+      // a mouse press, and that focus must not outlive the pointer leaving.
+      _controlsFocusFromPointer =
+          _lastPointerKind == PointerDeviceKind.mouse ||
+          _lastPointerKind == PointerDeviceKind.trackpad;
       _hideTimer?.cancel();
       if (mounted && !_controlsVisible) {
         setState(() => _controlsVisible = true);
       }
     } else {
+      _controlsFocusFromPointer = false;
       _scheduleHide();
     }
   }
+
+  /// Hide delay used once the pointer has left the player: the chrome goes away
+  /// promptly instead of waiting out the full idle duration.
+  Duration get _pointerAwayHideDelay =>
+      widget.controlsAutoHideDuration < const Duration(milliseconds: 600)
+      ? widget.controlsAutoHideDuration
+      : const Duration(milliseconds: 600);
 
   bool get _controlsMustRemainVisible =>
       _controller?.value.isPlaying != true ||
@@ -1489,6 +1507,7 @@ class _FVideoPlayerState extends State<FVideoPlayer>
 
   void _handlePointerEnter(PointerEnterEvent event) {
     _lastHoverPosition = event.position;
+    _pointerInside = true;
     final hiddenAt = _lastHiddenAt;
     if (!_controlsVisible &&
         hiddenAt != null &&
@@ -1510,12 +1529,19 @@ class _FVideoPlayerState extends State<FVideoPlayer>
 
   void _handlePointerExit(PointerExitEvent event) {
     _lastHoverPosition = null;
-    if (!_controlsVisible || _controlsMustRemainVisible) return;
-    final quickDelay =
-        widget.controlsAutoHideDuration < const Duration(milliseconds: 600)
-        ? widget.controlsAutoHideDuration
-        : const Duration(milliseconds: 600);
-    _scheduleHide(delay: quickDelay);
+    _pointerInside = false;
+    if (!_controlsVisible) return;
+    // A control that focuses itself on a mouse press (the progress and volume
+    // sliders) would otherwise pin the chrome open for good: the pointer exit
+    // proves the mouse, not the keyboard, is driving, so hand focus back to the
+    // player and let the hide run.
+    if (_controlsHaveFocus && _controlsFocusFromPointer) {
+      _controlsHaveFocus = false;
+      _controlsFocusFromPointer = false;
+      _focusNode.requestFocus();
+    }
+    if (_controlsMustRemainVisible) return;
+    _scheduleHide(delay: _pointerAwayHideDelay);
   }
 
   Future<void> _togglePlayback() async {
@@ -1969,7 +1995,11 @@ class _FVideoPlayerState extends State<FVideoPlayer>
         _previewBytes = null;
       });
     }
-    _scheduleHide();
+    // A scrub that ended with the pointer already outside hides promptly
+    // instead of waiting out the idle duration.
+    _scheduleHide(
+      delay: _pointerInside == false ? _pointerAwayHideDelay : null,
+    );
   }
 
   void _queuePreview(Duration position) {

@@ -349,4 +349,71 @@ void main() {
       await mouse.removePointer();
     },
   );
+
+  testWidgets(
+    'pointer exit hides controls after a slider took focus from the mouse',
+    (tester) async {
+      final controller = _StubController(isPlaying: true);
+      FVideoChromeScope? latestScope;
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox(
+              width: 600,
+              height: 360,
+              child: FVideoPlayer(
+                source: const FVideoSource.network('https://example.com/v.mp4'),
+                controller: controller,
+                controlsAutoHideDuration: const Duration(seconds: 5),
+                videoSurfaceBuilder: (_, _) => const SizedBox.expand(),
+                chromeBuilder: (_, scope) {
+                  latestScope = scope;
+                  return Align(
+                    alignment: Alignment.bottomCenter,
+                    child: SizedBox(
+                      height: 40,
+                      child: FVideoSlider(
+                        value: scope.snapshot.displayPosition.inSeconds / 100,
+                        trackHeight: 3,
+                        thumbRadius: 6,
+                        activeColor: const Color(0xFFFFFFFF),
+                        inactiveColor: const Color(0x44FFFFFF),
+                        onChanged: (_) {},
+                        onChangeStart: (_) {},
+                        onChangeEnd: (_) {},
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: const Offset(400, 300));
+      await tester.pump();
+      expect(latestScope?.snapshot.controlsVisible, isTrue);
+
+      // Dragging the timeline focuses the slider, which must not pin the
+      // chrome open after the pointer leaves the player.
+      final sliderY = tester.getCenter(find.byType(FVideoSlider)).dy;
+      await mouse.moveTo(Offset(400, sliderY));
+      await mouse.down(Offset(400, sliderY));
+      await mouse.moveTo(Offset(430, sliderY));
+      await mouse.up();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(latestScope?.snapshot.controlsVisible, isTrue);
+
+      await mouse.moveTo(const Offset(20, 20));
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(latestScope?.snapshot.controlsVisible, isFalse);
+
+      await mouse.removePointer();
+    },
+  );
 }
