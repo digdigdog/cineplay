@@ -11,8 +11,8 @@ not derived from the release tag, the repository commit, or the archive mtime.
 A source-pinned fork cannot name a fresh archive in a manifest that is written
 once, so this script runs at build time instead:
 
-1. resolve an Apple `mdk.xcframework` source (upstream GitHub release or an
-   explicit URL with a required SHA-256),
+1. resolve an Apple `mdk.xcframework` source (upstream release, verified upstream
+   Actions build if the release is stale, or explicit URL with a required SHA-256),
 2. read the build stamp out of the ARM64 iOS binary that will be embedded,
 3. refuse an SDK that is not inside the window with the remaining margin,
 4. verify the SDK's major/minor version covers the API the fork compiles
@@ -68,6 +68,10 @@ _MAJOR = re.compile(rb"^#define MDK_MAJOR ([0-9]+)$", re.MULTILINE)
 
 class RefreshError(Exception):
     """A refresh that must stop the build rather than install a bad SDK."""
+
+
+class StaleSDK(RefreshError):
+    """Only this failure permits switching from a stable release to a nightly."""
 
 
 def _log(message: str) -> None:
@@ -197,11 +201,10 @@ def _extract(archive: Path, destination: Path) -> None:
     raise RefreshError(f"{archive} is neither a zip nor a tar archive")
 
 
-def _github_release_asset(tag: str, asset: str) -> tuple[str, str]:
-    """Resolve an upstream release asset to its URL and GitHub-published digest."""
+def _github(path: str):
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     request = urllib.request.Request(
-        f"https://api.github.com/repos/{UPSTREAM_REPOSITORY}/releases/tags/{tag}",
+        f"https://api.github.com/repos/{UPSTREAM_REPOSITORY}/{path}",
         headers={
             "Accept": "application/vnd.github+json",
             "User-Agent": "mithka-mdk-freshness",
@@ -210,9 +213,14 @@ def _github_release_asset(tag: str, asset: str) -> tuple[str, str]:
     )
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
-            release = json.load(response)
-    except (urllib.error.URLError, TimeoutError) as error:
-        raise RefreshError(f"cannot read {UPSTREAM_REPOSITORY} release {tag}: {error}")
+            return json.load(response)
+    except (urllib.error.URLError, TimeoutError, ValueError) as error:
+        raise RefreshError(f"cannot read {UPSTREAM_REPOSITORY}/{path}: {error}")
+
+
+def _github_release_asset(tag: str, asset: str) -> tuple[str, str]:
+    """Resolve an upstream release asset to its URL and GitHub-published digest."""
+    release = _github(f"releases/tags/{tag}")
     for item in release.get("assets", []):
         if item.get("name") != asset:
             continue
@@ -227,21 +235,7 @@ def _github_release_asset(tag: str, asset: str) -> tuple[str, str]:
 
 
 def _newest_release_tag() -> str:
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    request = urllib.request.Request(
-        f"https://api.github.com/repos/{UPSTREAM_REPOSITORY}/releases"
-        "?per_page=10",
-        headers={
-            "Accept": "application/vnd.github+json",
-            "User-Agent": "mithka-mdk-freshness",
-            **({"Authorization": f"Bearer {token}"} if token else {}),
-        },
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            releases = json.load(response)
-    except (urllib.error.URLError, TimeoutError) as error:
-        raise RefreshError(f"cannot list {UPSTREAM_REPOSITORY} releases: {error}")
+    releases = _github("releases?per_page=10")
     for release in releases:
         if (not release.get("draft") and not release.get("prerelease")
                 and release.get("tag_name")):
@@ -324,6 +318,44 @@ def _resolve(
     raise RefreshError(f"unknown source {source!r}")
 
 
+def _nightly(work: Path) -> tuple[Path, dict[str, object]]:
+    """Use the upstream project's public mirror only as transport."""
+    runs = _github("actions/workflows/build.yml/runs?branch=master&status=success&per_page=5")
+    for run in runs["workflow_runs"]:
+        if (run["head_branch"] != "master" or run["conclusion"] != "success"
+                or run["path"] != ".github/workflows/build.yml"
+                or (run.get("head_repository") or {}).get("full_name") != UPSTREAM_REPOSITORY
+                or run["event"] not in {"schedule", "repository_dispatch", "push", "workflow_dispatch"}):
+            continue
+        run_id = int(run["id"])
+        assets = _github(f"actions/runs/{run_id}/artifacts?per_page=100")
+        for item in assets["artifacts"]:
+            if item["name"] != "mdk-sdk-apple" or item["expired"]:
+                continue
+            digest = str(item.get("digest") or "")
+            if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+                raise RefreshError(f"no verified SHA-256 for Apple artifact in run {run_id}")
+            artifact_id = int(item["id"])
+            link = f"https://nightly.link/{UPSTREAM_REPOSITORY}/actions/artifacts/{artifact_id}.zip"
+            _log(f"downloading Apple artifact {artifact_id} from upstream build {run_id}")
+            outer = work / "artifact.zip"
+            _download(link, outer)
+            if _sha256(outer) != digest[7:]:
+                raise RefreshError(f"GitHub artifact {artifact_id} digest mismatch")
+            # GitHub wraps the symlink-preserving SDK tarball in a ZIP.
+            archive = work / "mdk-sdk-apple.tar.xz"
+            with zipfile.ZipFile(outer) as bundle:
+                if bundle.namelist() != [archive.name]:
+                    raise RefreshError(f"unexpected Apple artifact layout in run {run_id}")
+                with bundle.open(archive.name) as source, archive.open("wb") as target:
+                    shutil.copyfileobj(source, target)
+            return archive, {
+                "kind": "upstream-actions", "run_id": run_id, "commit": run["head_sha"],
+                "url": link, "sha256": digest[7:], "sdk_sha256": _sha256(archive),
+            }
+    raise RefreshError("no fresh candidate from successful upstream master builds")
+
+
 def _check_freshness(
     stamp: datetime.datetime, now: datetime.datetime, margin_days: int
 ) -> None:
@@ -337,7 +369,7 @@ def _check_freshness(
             "than its build, so this build could not play video either"
         )
     if age > datetime.timedelta(days=FREE_WINDOW_DAYS - margin_days):
-        raise RefreshError(
+        raise StaleSDK(
             f"the SDK was built {age.days} days ago ({stamp.date()}), past the "
             f"{FREE_WINDOW_DAYS}-day free window minus the {margin_days}-day "
             "safety margin. MDK draws its outdated-SDK frame over the last video "
@@ -355,13 +387,21 @@ def refresh(args: argparse.Namespace) -> None:
         archive, provenance = _resolve(
             args.source, args.upstream_tag, args.url, work
         )
-        extracted = work / "extracted"
-        extracted.mkdir()
-        _extract(archive, extracted)
-        source_root = find_xcframework(extracted)
-        stamp, (major, minor), hashes = _verify_framework(
-            source_root, now, args.margin_days
-        )
+        def verified_source(bundle: Path, extracted: Path):
+            extracted.mkdir()
+            _extract(bundle, extracted)
+            root = find_xcframework(extracted)
+            return root, _verify_framework(root, now, args.margin_days)
+
+        try:
+            source_root, verified = verified_source(archive, work / "stable")
+        except StaleSDK as error:
+            if args.source != "upstream" or args.upstream_tag:
+                raise
+            _log(f"{error} Trying the verified upstream Actions build.")
+            archive, provenance = _nightly(work)
+            source_root, verified = verified_source(archive, work / "nightly")
+        stamp, (major, minor), hashes = verified
 
         target = Path(args.destination).resolve()
         if target.exists():

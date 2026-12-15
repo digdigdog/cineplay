@@ -10,6 +10,7 @@ import os
 import plistlib
 import shutil
 import stat
+import tarfile
 import tempfile
 import unittest
 import zipfile
@@ -195,6 +196,70 @@ class FreshnessTests(unittest.TestCase):
                 )), mock.patch.object(mdk, "_download", side_effect=self.download_fixture):
             status, output = self.invoke()
         self.assertEqual(status, 0, output)
+
+    def test_stale_default_uses_verified_master_artifact_and_rechecks_all_slices(self):
+        binary = mdk.required_members(self.root)["ios_simulator"]
+        binary.write_bytes(OLD_STAMP)
+        stable_digest = self.pack()
+        self.stack.enter_context(mock.patch.object(mdk, "_newest_release_tag", return_value="v1"))
+        self.stack.enter_context(mock.patch.object(
+            mdk, "_github_release_asset", return_value=("https://example.invalid/stable", stable_digest)
+        ))
+        run = {
+            "id": 123, "event": "repository_dispatch", "head_branch": "master",
+            "conclusion": "success", "head_repository": {"full_name": mdk.UPSTREAM_REPOSITORY},
+            "head_sha": "a" * 40, "path": ".github/workflows/build.yml",
+        }
+        asset = {"name": "mdk-sdk-apple", "id": 456, "expired": False}
+        outer = self.work / "outer.zip"
+
+        def metadata(path):
+            if path.startswith("actions/workflows/build.yml/runs?"):
+                return {"workflow_runs": [
+                    dict(run, id=10, event="pull_request_target"),
+                    dict(run, id=11, head_repository={"full_name": "other/fork"}),
+                    dict(run, id=12, conclusion="failure"), run,
+                ]}
+            self.assertEqual(path, "actions/runs/123/artifacts?per_page=100")
+            return {"artifacts": [dict(asset, id=1, expired=True), asset]}
+
+        def download(url, destination):
+            if url == "https://example.invalid/stable":
+                return self.download_fixture(url, destination)
+            self.assertEqual(url, "https://nightly.link/wang-bin/mdk-sdk/actions/artifacts/456.zip")
+            shutil.copyfile(outer, destination)
+
+        self.stack.enter_context(mock.patch.object(mdk, "_download", side_effect=download))
+        self.stack.enter_context(mock.patch.object(mdk, "_github", side_effect=metadata))
+        with mock.patch.object(mdk, "_nightly") as nightly:
+            status, output = self.invoke("refresh", "--upstream-tag", "v1")
+            self.assertEqual(status, 1, output)
+            nightly.assert_not_called()
+
+        for case in ("missing", "mismatch", "stale", "fresh"):
+            with self.subTest(case=case):
+                binary.write_bytes(STAMP if case == "fresh" else OLD_STAMP)
+                sdk = self.work / "mdk-sdk-apple.tar.xz"
+                with tarfile.open(sdk, "w:xz") as bundle:
+                    bundle.add(self.root, arcname="lib/mdk.xcframework")
+                with zipfile.ZipFile(outer, "w") as bundle:
+                    bundle.write(sdk, sdk.name)
+                if case == "mismatch":
+                    asset["digest"] = "sha256:" + "0" * 64
+                elif case != "missing":
+                    asset["digest"] = "sha256:" + mdk._sha256(outer)
+                status, output = self.invoke()
+                if case != "fresh":
+                    self.assertEqual(status, 1, output)
+                    self.assertIn({"missing": "no verified SHA-256", "mismatch": "digest mismatch",
+                                   "stale": "past the"}[case], output)
+                    self.assertFalse(self.target.exists())
+                    continue
+                self.assertEqual(status, 0, output)
+                record = json.loads((self.target.parent / "mdk-version.json").read_text())
+                self.assertEqual(record["source"]["run_id"], 123)
+                self.assertEqual(record["source"]["sha256"], mdk._sha256(outer))
+                self.assertEqual(self.invoke("check")[0], 0)
 
     def test_default_resolver_skips_drafts_and_prereleases(self):
         response = io.BytesIO(json.dumps([
