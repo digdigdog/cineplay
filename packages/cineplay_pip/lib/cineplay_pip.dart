@@ -55,16 +55,13 @@ final class _FVideoPictureInPictureSession {
   bool stopping = false;
 }
 
-enum _PictureInPictureBackend { activeFvpPlayer, nativePlatform }
+enum _PictureInPictureBackend { activePlayer, nativePlatform }
 
 class FVideoPictureInPicture {
   FVideoPictureInPicture._();
 
   static const MethodChannel _channel = MethodChannel(
     'cineplay/picture_in_picture',
-  );
-  static const MethodChannel _activePlayerChannel = MethodChannel(
-    'cineplay/fvp_picture_in_picture',
   );
   static final Map<String, _FVideoPictureInPictureSession> _sessionsById = {};
   static final Map<String, _PictureInPictureBackend> _backendById = {};
@@ -89,11 +86,6 @@ class FVideoPictureInPicture {
     if (!isSupportedPlatform) return false;
     _attachHandler();
     try {
-      final supported =
-          await _activePlayerChannel.invokeMethod<bool>('isSupported') ?? false;
-      if (supported) return true;
-    } catch (_) {}
-    try {
       return await _channel.invokeMethod<bool>('isSupported') ?? false;
     } catch (_) {
       return false;
@@ -112,7 +104,7 @@ class FVideoPictureInPicture {
     Rect? sourceRect,
     String? playLabel,
     String? pauseLabel,
-    int? playerId,
+    @Deprecated('Native PiP uses the source URI.') int? playerId,
     FVideoPictureInPictureStopped? onStop,
     FVideoPictureInPictureRestoreRequested? onRestoreRequested,
     FVideoPictureInPictureLifecycleCallback? onEntered,
@@ -132,7 +124,6 @@ class FVideoPictureInPicture {
       sourceRect: sourceRect,
       playLabel: playLabel,
       pauseLabel: pauseLabel,
-      playerId: playerId,
       onStop: onStop,
       onRestoreRequested: onRestoreRequested,
       onEntered: onEntered,
@@ -171,7 +162,7 @@ class FVideoPictureInPicture {
     Rect? sourceRect,
     String? playLabel,
     String? pauseLabel,
-    int? playerId,
+    @Deprecated('Native PiP uses the source URI.') int? playerId,
     FVideoPictureInPictureStopped? onStop,
     FVideoPictureInPictureRestoreRequested? onRestoreRequested,
     FVideoPictureInPictureLifecycleCallback? onEntered,
@@ -199,22 +190,7 @@ class FVideoPictureInPicture {
       sourceRect: sourceRect,
       playLabel: playLabel,
       pauseLabel: pauseLabel,
-      playerId: playerId,
     );
-    if (playerId != null) {
-      try {
-        final prepared =
-            await _activePlayerChannel.invokeMethod<bool>(
-              'prepare',
-              arguments,
-            ) ??
-            false;
-        if (prepared) {
-          _backendById[id] = _PictureInPictureBackend.activeFvpPlayer;
-          return true;
-        }
-      } catch (_) {}
-    }
     try {
       final prepared =
           await _channel.invokeMethod<bool>('prepare', arguments) ?? false;
@@ -244,11 +220,8 @@ class FVideoPictureInPicture {
   }) async {
     if (!isSupportedPlatform) return false;
     _attachHandler();
-    final channel = _backendById[id] == _PictureInPictureBackend.activeFvpPlayer
-        ? _activePlayerChannel
-        : _channel;
     try {
-      return await channel.invokeMethod<bool>(
+      return await _channel.invokeMethod<bool>(
             'startPrepared',
             _playbackArguments(
               id: id,
@@ -283,11 +256,8 @@ class FVideoPictureInPicture {
   }) async {
     if (!isSupportedPlatform) return;
     _attachHandler();
-    final channel = _backendById[id] == _PictureInPictureBackend.activeFvpPlayer
-        ? _activePlayerChannel
-        : _channel;
     try {
-      await channel.invokeMethod<void>(
+      await _channel.invokeMethod<void>(
         'update',
         _playbackArguments(
           id: id,
@@ -307,14 +277,11 @@ class FVideoPictureInPicture {
 
   static Future<void> cancelPrepared(String id) async {
     if (!isSupportedPlatform) return;
-    final backend = _backendById.remove(id);
+    _backendById.remove(id);
     _sessionsById.remove(id);
     _attachHandler();
-    final channel = backend == _PictureInPictureBackend.activeFvpPlayer
-        ? _activePlayerChannel
-        : _channel;
     try {
-      await channel.invokeMethod<void>('cancel', {'id': id});
+      await _channel.invokeMethod<void>('cancel', {'id': id});
     } catch (_) {}
   }
 
@@ -322,15 +289,12 @@ class FVideoPictureInPicture {
     if (!isSupportedPlatform) return;
     _attachHandler();
     try {
-      await _activePlayerChannel.invokeMethod<void>('stop');
-    } catch (_) {}
-    try {
       await _channel.invokeMethod<void>('stop');
     } catch (_) {}
   }
 
   static bool usesActivePlayer(String id) =>
-      _backendById[id] == _PictureInPictureBackend.activeFvpPlayer;
+      _backendById[id] == _PictureInPictureBackend.activePlayer;
 
   static void _attachHandler() {
     if (_handlerAttached) return;
@@ -339,12 +303,6 @@ class FVideoPictureInPicture {
       (call) => _handleNativeCallback(
         call,
         sourceBackend: _PictureInPictureBackend.nativePlatform,
-      ),
-    );
-    _activePlayerChannel.setMethodCallHandler(
-      (call) => _handleNativeCallback(
-        call,
-        sourceBackend: _PictureInPictureBackend.activeFvpPlayer,
       ),
     );
   }
@@ -452,7 +410,6 @@ class FVideoPictureInPicture {
     Rect? sourceRect,
     String? playLabel,
     String? pauseLabel,
-    int? playerId,
   }) {
     final validSourceRect =
         sourceRect != null &&
@@ -465,7 +422,6 @@ class FVideoPictureInPicture {
     return <String, Object>{
       'id': id,
       if (uri != null) 'url': uri.toString(),
-      'playerId': ?playerId,
       'positionMs': position.inMilliseconds,
       'speed': speed,
       'volume': _normalizedVolume(volume, muted: muted),
@@ -533,7 +489,7 @@ class FVideoPictureInPicture {
     );
     if (usesActivePlayer != null) {
       _backendById[id] = usesActivePlayer
-          ? _PictureInPictureBackend.activeFvpPlayer
+          ? _PictureInPictureBackend.activePlayer
           : _PictureInPictureBackend.nativePlatform;
     }
   }
@@ -547,7 +503,7 @@ class FVideoPictureInPicture {
     sourceBackend: fromActivePlayer == null
         ? null
         : fromActivePlayer
-        ? _PictureInPictureBackend.activeFvpPlayer
+        ? _PictureInPictureBackend.activePlayer
         : _PictureInPictureBackend.nativePlatform,
   );
 

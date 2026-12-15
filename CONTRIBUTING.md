@@ -10,5 +10,5 @@ pointer/touch, RTL, large-text, and screen-reader coverage. Keep interactive
 targets at least 44 logical pixels and preserve a volume action in compact
 layouts whenever it physically fits.
 
-Do not commit downloaded MDK binaries, DRM SDKs, CDMs, credentials, signed
+Do not commit downloaded native binaries, DRM SDKs, CDMs, credentials, signed
 media URLs, or license-server payloads.

@@ -48,8 +48,7 @@ flutter:
         pluginClass: FcNativeVideoThumbnailPluginCApi
       # Linux is intentionally absent: upstream links the build host's system
       # FFmpeg (libavformat.so.60 on Ubuntu 24.04), which ties the bundle to one
-      # distribution release. f_videoplayer_fvp generates Linux thumbnails from
-      # the FFmpeg runtime that MDK already ships.
+      # distribution release.
 
   # To add assets to your plugin package, add an assets section, like this:
   # assets:

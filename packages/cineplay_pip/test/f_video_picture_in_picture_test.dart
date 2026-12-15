@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:cineplay_pip/cineplay_pip.dart';
@@ -9,6 +10,45 @@ void main() {
 
   setUp(FVideoPictureInPicture.debugClearSessions);
   tearDown(FVideoPictureInPicture.debugClearSessions);
+
+  test('native PiP starts by URI on a single platform channel', () async {
+    const channel = MethodChannel('cineplay/picture_in_picture');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      debugDefaultTargetPlatformOverride = null;
+    });
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return true;
+    });
+    final uri = Uri.parse('file:///sample.mp4');
+    expect(await FVideoPictureInPicture.isSupported(), isTrue);
+    expect(
+      await FVideoPictureInPicture.start(
+        id: 'uri-session',
+        uri: uri,
+        position: const Duration(seconds: 4),
+        speed: 1,
+        volume: 0.7,
+        muted: false,
+        playing: true,
+        videoSize: const Size(320, 180),
+      ),
+      isTrue,
+    );
+    expect(calls.map((c) => c.method), [
+      'isSupported',
+      'prepare',
+      'startPrepared',
+    ]);
+    expect(calls[1].arguments['url'], uri.toString());
+    expect(calls[1].arguments.containsKey('playerId'), isFalse);
+    expect(FVideoPictureInPicture.usesActivePlayer('uri-session'), isFalse);
+  });
 
   test('restore snapshot is routed once to its registered backend', () async {
     var restoreCalls = 0;

@@ -741,7 +741,7 @@ class FVideoPlayer extends StatefulWidget {
   /// Fallback seek delta per frame step when [frameStepDelegate] is omitted.
   final Duration frameStepDuration;
 
-  /// Optional backend-exact frame-stepping delegate (e.g. MDK step).
+  /// Optional backend-exact frame-stepping delegate.
   final FVideoFrameStepDelegate? frameStepDelegate;
 
   /// Optional frame capture delegate returning encoded image bytes.
@@ -915,6 +915,8 @@ class _FVideoPlayerState extends State<FVideoPlayer>
 
   Future<void> _replaceController({bool rebuild = true}) async {
     final generation = ++_controllerGeneration;
+    // Delegated volume may complete after the host swaps the source.
+    _volumeRequestGeneration++;
     _resetScrubSession(clearPreviewCache: true);
     _hideTimer?.cancel();
     _positionRefreshTimer?.cancel();
@@ -1558,6 +1560,10 @@ class _FVideoPlayerState extends State<FVideoPlayer>
     final delegate = widget.volumeDelegate;
     if (delegate != null) {
       final generation = ++_volumeRequestGeneration;
+      bool isCurrent() =>
+          mounted &&
+          generation == _volumeRequestGeneration &&
+          identical(delegate, widget.volumeDelegate);
       double applied;
       try {
         applied = await Future<double>.value(delegate(next));
@@ -1568,14 +1574,10 @@ class _FVideoPlayerState extends State<FVideoPlayer>
           );
         }
       } catch (error, stackTrace) {
-        _reportCommandError(error, stackTrace);
+        if (isCurrent()) _reportCommandError(error, stackTrace);
         return;
       }
-      if (!mounted ||
-          generation != _volumeRequestGeneration ||
-          !identical(delegate, widget.volumeDelegate)) {
-        return;
-      }
+      if (!isCurrent()) return;
       _adoptVolume(applied, notifyHost: true);
       setState(() {});
       _showControls();

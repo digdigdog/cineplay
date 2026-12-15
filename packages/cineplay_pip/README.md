@@ -9,7 +9,7 @@ Provides a backend-neutral Dart session API that carries source URI, playback po
 ## Platform Support
 
 - **Android 8+**: Enters Android system PiP with the active Flutter activity/texture, auto-enter on Android 12+, and system play/pause action buttons.
-- **iOS**: Uses `AVKit` PiP backed by the active FVP player when available, or a synchronized `AVPlayer` fallback for the same URI.
+- **iOS**: Uses `AVKit` PiP with a synchronized `AVPlayer` for the source URI.
 - **macOS**: Uses `AVKit` PiP with a synchronized `AVPlayer` session.
 - **Web, Windows, Linux**: `isSupported()` returns `false` so hosts can fall back to browser PiP or `FVideoDesktopWindows.setCurrentWindowAlwaysOnTop(true)`.
 

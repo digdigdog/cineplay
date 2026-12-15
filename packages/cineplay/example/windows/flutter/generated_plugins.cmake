@@ -4,12 +4,11 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   fc_native_video_thumbnail
-  fvp
   multi_window_manager
+  video_player_win
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST
-  jni
 )
 
 set(PLUGIN_BUNDLED_LIBRARIES)

@@ -72,8 +72,8 @@ The implementation must also expose:
   failures that never log challenges, responses, tokens, headers, device IDs,
   certificates, or license bodies.
 
-Protected sources will select a secure native backend automatically. FVP and
-FFmpeg remain unprotected-media backends unless a future licensed integration
+Protected sources will select a secure native backend automatically. Software decoding remains limited to
+unprotected media unless a future licensed integration
 can prove a platform's complete secure decode and output path.
 
 ## Feature consequences

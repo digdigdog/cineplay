@@ -229,7 +229,6 @@ await FVideoDesktopWindows.toggleCurrentWindowAlwaysOnTop();
 
 ## Companion Packages
 
-- **[`cineplay_fvp`](https://github.com/iebb/cineplay/tree/master/packages/cineplay_fvp)**: Optional FVP/MDK hardware-accelerated backend, audio/subtitle track selection, container chapters, exact frame stepping, and PNG snapshots.
 - **[`cineplay_pip`](https://github.com/iebb/cineplay/tree/master/packages/cineplay_pip)**: Optional native Picture-in-Picture plugin for Android 8+, iOS, and macOS.
 
 ## License

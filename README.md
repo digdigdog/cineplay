@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/iebb/cineplay/actions/workflows/ci.yml/badge.svg)](https://github.com/iebb/cineplay/actions/workflows/ci.yml)
 
-Cineplay gives Flutter apps a fast, accessible, zero-Material/Cupertino video player core with replaceable chrome, chapter markers, scrub preview caching, keyboard-first desktop ergonomics, independent multi-window playback, optional hardware-accelerated FVP/MDK decoding, and native Picture-in-Picture.
+Cineplay gives Flutter apps a fast, accessible, zero-Material/Cupertino video player core with replaceable chrome, chapter markers, scrub preview caching, keyboard-first desktop ergonomics, independent multi-window playback, platform playback through `video_player`, and native Picture-in-Picture.
 
 ---
 
@@ -13,22 +13,17 @@ Cineplay gives Flutter apps a fast, accessible, zero-Material/Cupertino video pl
 | Package | Purpose | Path |
 | --- | --- | --- |
 | **`cineplay`** | Core video player widget, timeline slider with chapter markers, LRU scrub thumbnail cache, keyboard shortcuts, and independent desktop windows. Pure Flutter (`flutter/widgets.dart` only). | [`packages/cineplay`](packages/cineplay) |
-| **`cineplay_fvp`** | Optional [FVP / libmdk](https://github.com/wang-bin/fvp) backend adapter for hardware-accelerated multi-codec playback, embedded audio & subtitle tracks, container chapters, exact frame stepping, PNG snapshots, and Linux FFmpeg thumbnails. | [`packages/cineplay_fvp`](packages/cineplay_fvp) |
 | **`cineplay_pip`** | Optional native Picture-in-Picture plugin for Android 8+, iOS (`AVKit`), and macOS (`AVKit`) with play/pause actions and restore-to-app snapshots. | [`packages/cineplay_pip`](packages/cineplay_pip) |
 
 ---
 
 ## Platform Support
 
-| Platform | Core Player (`cineplay`) | FVP/MDK Backend (`cineplay_fvp`) | Native PiP (`cineplay_pip`) | Detached Windows |
-| --- | :---: | :---: | :---: | :---: |
-| **macOS** | Yes | Yes | Yes (`AVKit`) | Yes (+ Always-on-Top) |
-| **Windows** | Yes | Yes | Host fallback | Yes (+ Always-on-Top) |
-| **Linux** | Yes | Yes (+ bundled FFmpeg thumbnails) | Host fallback | Yes (+ Always-on-Top) |
-| **iOS** | Yes | Yes | Yes (`AVKit`) | — |
-| **Android** | Yes | Yes (+ alpha WebM routing) | Yes (Android 8+) | — |
-| **Web** | Yes | No-op stub (uses HTML5 video) | Host fallback | — |
-| **HarmonyOS** | Yes | Yes | — | — |
+The player uses Flutter's `video_player` implementations on Android, iOS,
+macOS and web. The example uses `video_player_win` on Windows and
+[`cineplay_linux`](packages/cineplay_linux) with GStreamer on Linux. Desktop
+apps can open separate player windows on all three platforms. Other targets
+need a compatible `video_player` implementation supplied by the host.
 
 ---
 
@@ -53,8 +48,6 @@ Cineplay gives Flutter apps a fast, accessible, zero-Material/Cupertino video pl
 ```yaml
 dependencies:
   cineplay: ^0.7.0
-  # Optional: hardware-accelerated desktop/cross-platform decoding & tracks
-  cineplay_fvp: ^0.7.0
   # Optional: native Android/iOS/macOS Picture-in-Picture
   cineplay_pip: ^0.7.0
 ```
@@ -89,10 +82,9 @@ class PlayerScreen extends StatelessWidget {
 ```text
 packages/
   cineplay/           # Core player package + multi-platform example app
-  cineplay_fvp/       # Optional FVP/MDK backend & FvpControllerBridge
+  cineplay_linux/     # GStreamer backend for Git consumers and the example
   cineplay_pip/       # Optional native PiP plugin (Android, iOS, macOS)
 third_party/
-  fvp/                # Vendored FVP bridge with verified Apple MDK tooling
   fc_native_video_thumbnail/
 ```
 
@@ -103,9 +95,6 @@ third_party/
 ```bash
 # Core package
 cd packages/cineplay && flutter analyze --fatal-infos && flutter test
-
-# FVP adapter
-cd packages/cineplay_fvp && flutter analyze --fatal-infos && flutter test
 
 # PiP plugin
 cd packages/cineplay_pip && flutter analyze --fatal-infos && flutter test
@@ -118,11 +107,11 @@ cd packages/cineplay/example && flutter analyze --fatal-infos && flutter test
 
 ## Automated Publishing (GitHub Actions + pub.dev OIDC)
 
-[`.github/workflows/publish.yml`](.github/workflows/publish.yml) publishes `cineplay`, `cineplay_pip`, and `cineplay_fvp` in dependency order and creates a GitHub Release whenever a `v*` tag is pushed (or runs a safe dry-run via manual `workflow_dispatch`).
+[`.github/workflows/publish.yml`](.github/workflows/publish.yml) publishes `cineplay` and `cineplay_pip` in dependency order and creates a GitHub Release whenever a `v*` tag is pushed (or runs a safe dry-run via manual `workflow_dispatch`).
 
 1. Upload the initial version of each package once manually (`flutter pub publish`) so you own the package on pub.dev.
 2. In pub.dev **Admin → Automated publishing**, enable GitHub Actions for `iebb/cineplay` with tag pattern `v{{version}}`.
-3. From then on, bump versions in the three `pubspec.yaml` + `CHANGELOG.md` files and push a matching `vX.Y.Z` tag.
+3. From then on, bump versions in both published packages and push a matching `vX.Y.Z` tag.
 
 ## License
 
