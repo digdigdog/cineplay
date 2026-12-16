@@ -4,9 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:cineplay/cineplay.dart';
-import 'package:cineplay_fvp/cineplay_fvp.dart';
 import 'package:cineplay_pip/cineplay_pip.dart';
-import 'package:fvp/fvp.dart';
 import 'package:video_player/video_player.dart';
 
 import 'example_sources.dart';
@@ -15,7 +13,6 @@ export 'example_sources.dart' show sampleVideo;
 
 Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
-  FVideoFvpBackend.ensureInitialized();
 
   final child = await FVideoDesktopWindows.initialize(arguments);
   if (child != null) {
@@ -258,7 +255,6 @@ class _ExampleHomeState extends State<_ExampleHome> {
       muted: value.volume == 0,
       playing: value.isPlaying,
       videoSize: value.size.isEmpty ? const Size(16, 9) : value.size,
-      playerId: controller.fvpPlayerId,
       onActionRequested: (action) async {
         switch (action) {
           case FVideoPictureInPictureAction.play:
@@ -278,8 +274,7 @@ class _ExampleHomeState extends State<_ExampleHome> {
       },
     );
     if (!started) return;
-    if (!FVideoPictureInPicture.keepsFlutterPlayerInActivity &&
-        !FVideoPictureInPicture.usesActivePlayer(_pipSessionId)) {
+    if (!FVideoPictureInPicture.keepsFlutterPlayerInActivity) {
       await controller.pause();
     }
     if (mounted) {

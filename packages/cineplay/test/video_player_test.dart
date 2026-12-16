@@ -2423,6 +2423,47 @@ void main() {
     );
   });
 
+  testWidgets('late system volume belongs to the previous controller', (
+    tester,
+  ) async {
+    final first = _FakeVideoPlayerController();
+    final second = _FakeVideoPlayerController();
+    final pending = Completer<double>();
+    final errors = <FVideoPlayerError>[];
+    final reported = <double>[];
+    late FVideoActions actions;
+    Future<double> delegate(double _) => pending.future;
+    Widget player(VideoPlayerController controller) => _frame(
+      FVideoPlayer(
+        source: _source('switch'),
+        controller: controller,
+        autoplay: false,
+        externalVolume: 0.6,
+        volumeDelegate: delegate,
+        onVolumeChanged: reported.add,
+        onError: errors.add,
+        chromeBuilder: (_, scope) {
+          actions = scope.actions;
+          return const SizedBox.shrink();
+        },
+      ),
+      width: 500,
+      height: 300,
+    );
+    await tester.pumpWidget(player(first));
+    await tester.pumpAndSettle();
+    final request = actions.setVolume(0.2);
+    await tester.pumpWidget(player(second));
+    await tester.pumpAndSettle();
+    pending.complete(0.2);
+    await request;
+    expect(reported, isEmpty);
+    expect(errors, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await first.dispose();
+    await second.dispose();
+  });
+
   testWidgets(
     'external volume is authoritative and rejects stale or invalid results',
     (tester) async {

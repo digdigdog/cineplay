@@ -17,29 +17,10 @@ concurrency:
 env:
   FLUTTER_VERSION: 3.44.2
   CORE: packages/cineplay
-  FVP_ADAPTER: packages/cineplay_fvp
   PIP: packages/cineplay_pip
   EXAMPLE: packages/cineplay/example
 
 jobs:
-  sdk-tests:
-    name: MDK tool tests (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - name: Test MDK resolution, integrity and freshness without network
-        env:
-          PYTHONDONTWRITEBYTECODE: '1'
-        run: python3 -m unittest discover -s third_party/fvp/darwin/fvp/tool/tests -p '*_test.py' -v
-
   quality:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -55,7 +36,7 @@ jobs:
         run: |
           test -f LICENSE
           test -f THIRD_PARTY_NOTICES.md
-          test -f third_party/fvp/LICENSE
+          test -f packages/cineplay_linux/LICENSE
           test -f third_party/fc_native_video_thumbnail/LICENSE
           # The vendored thumbnail plugin exists to keep FFmpeg 6 out of Linux
           # bundles, so it must not regain a Linux platform.
@@ -68,22 +49,15 @@ jobs:
             echo 'Native runtime binary committed to source repository' >&2
             exit 1
           fi
-          # The Apple SDK is resolved per build (see the README note on MDK's
-          # 44-day key-free window); a committed xcframework would be the pin
-          # that expires, and CI must not accept one.
-          if find third_party/fvp -name '*.xcframework' -print -quit | grep -q .; then
-            echo 'Apple MDK SDK committed to source repository' >&2
-            exit 1
-          fi
       - name: Analyze and test core
         working-directory: ${{ env.CORE }}
-        run: flutter pub get && flutter analyze --fatal-infos && flutter test
-      - name: Analyze and test FVP adapter
-        working-directory: ${{ env.FVP_ADAPTER }}
         run: flutter pub get && flutter analyze --fatal-infos && flutter test
       - name: Analyze and test Picture in Picture
         working-directory: ${{ env.PIP }}
         run: flutter pub get && flutter analyze --fatal-infos && flutter test
+      - name: Analyze Linux backend
+        working-directory: packages/cineplay_linux
+        run: flutter pub get && flutter analyze --fatal-infos
       - name: Analyze and test example
         working-directory: ${{ env.EXAMPLE }}
         run: flutter pub get && flutter analyze --fatal-infos && flutter test
@@ -135,23 +109,12 @@ jobs:
           cache: true
       - name: Enable Swift Package Manager
         run: flutter config --enable-swift-package-manager
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - name: Prepare verified Apple MDK before SwiftPM resolution
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          python3 third_party/fvp/darwin/fvp/tool/mdk_apple_freshness.py --destination third_party/fvp/darwin/fvp/mdk.xcframework refresh
-          python3 third_party/fvp/darwin/fvp/tool/mdk_apple_freshness.py --destination third_party/fvp/darwin/fvp/mdk.xcframework check
       - name: Build iOS simulator example
         working-directory: ${{ env.EXAMPLE }}
         run: flutter build ios --simulator --debug
-      - name: Recheck SDK and build unsigned iOS release example
-        run: |
-          python3 third_party/fvp/darwin/fvp/tool/mdk_apple_freshness.py --destination third_party/fvp/darwin/fvp/mdk.xcframework check
-          cd "$EXAMPLE"
-          flutter build ios --release --no-codesign
+      - name: Build unsigned iOS release example
+        working-directory: ${{ env.EXAMPLE }}
+        run: flutter build ios --release --no-codesign
 
   desktop:
     strategy:
@@ -177,6 +140,7 @@ jobs:
         run: >-
           sudo apt-get update && sudo apt-get install -y
           clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+          libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -185,17 +149,6 @@ jobs:
       - name: Enable Swift Package Manager
         if: runner.os == 'macOS'
         run: flutter config --enable-swift-package-manager
-      - uses: actions/setup-python@v6
-        if: runner.os == 'macOS'
-        with:
-          python-version: '3.12'
-      - name: Prepare verified Apple MDK before SwiftPM resolution
-        if: runner.os == 'macOS'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          python3 third_party/fvp/darwin/fvp/tool/mdk_apple_freshness.py --destination third_party/fvp/darwin/fvp/mdk.xcframework refresh
-          python3 third_party/fvp/darwin/fvp/tool/mdk_apple_freshness.py --destination third_party/fvp/darwin/fvp/mdk.xcframework check
       - name: Build desktop example
         working-directory: ${{ env.EXAMPLE }}
         run: ${{ matrix.command }}

@@ -6,7 +6,7 @@ name: Publish to pub.dev
 #   - Enable publishing from GitHub Actions
 #   - Repository: iebb/cineplay
 #   - Tag pattern: v{{version}}
-#   - Packages: cineplay, cineplay_pip, cineplay_fvp
+#   - Packages: cineplay, cineplay_pip
 #
 # Note: pub.dev requires the very first version of a brand-new package to be
 # uploaded once manually (`flutter pub publish`) so you own the package before
@@ -57,10 +57,9 @@ jobs:
           set -euo pipefail
           core_ver="$(awk '/^version:/ {print $2; exit}' packages/cineplay/pubspec.yaml)"
           pip_ver="$(awk '/^version:/ {print $2; exit}' packages/cineplay_pip/pubspec.yaml)"
-          fvp_ver="$(awk '/^version:/ {print $2; exit}' packages/cineplay_fvp/pubspec.yaml)"
 
-          if [ "$core_ver" != "$pip_ver" ] || [ "$core_ver" != "$fvp_ver" ]; then
-            echo "Version mismatch: cineplay=$core_ver cineplay_pip=$pip_ver cineplay_fvp=$fvp_ver" >&2
+          if [ "$core_ver" != "$pip_ver" ]; then
+            echo "Version mismatch: cineplay=$core_ver cineplay_pip=$pip_ver" >&2
             exit 1
           fi
 
@@ -83,7 +82,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for pkg in packages/cineplay packages/cineplay_fvp packages/cineplay_pip; do
+          for pkg in packages/cineplay packages/cineplay_pip; do
             echo "::group::Testing $pkg"
             (cd "$pkg" && flutter pub get && flutter analyze --fatal-infos && flutter test)
             echo "::endgroup::"
@@ -147,27 +146,6 @@ jobs:
             exit 0
           fi
           (cd packages/cineplay_pip && flutter pub publish --force)
-
-      - name: Publish cineplay_fvp
-        shell: bash
-        env:
-          VERSION: ${{ needs.verify.outputs.version }}
-        run: |
-          set -euo pipefail
-          code="$(curl -s -o /dev/null -w '%{http_code}' "https://pub.dev/api/packages/cineplay_fvp/versions/$VERSION")"
-          if [ "$code" = "200" ]; then
-            echo "cineplay_fvp $VERSION is already published on pub.dev; skipping."
-            exit 0
-          fi
-          # Remove repo-local dependency_overrides so pub.dev resolves cineplay from pub.dev.
-          python3 - <<'PY'
-          import pathlib, re
-          p = pathlib.Path('packages/cineplay_fvp/pubspec.yaml')
-          text = p.read_text(encoding='utf-8')
-          text = re.sub(r'\n# Repository development only\..*\Z', '\n', text, flags=re.S)
-          p.write_text(text, encoding='utf-8')
-          PY
-          (cd packages/cineplay_fvp && flutter pub get && flutter pub publish --force)
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')

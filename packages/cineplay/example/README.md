@@ -1,6 +1,6 @@
 # Cineplay Example App
 
-Multi-platform example application demonstrating `cineplay`, `cineplay_fvp`, and `cineplay_pip`.
+Multi-platform example application demonstrating `cineplay`, `cineplay_linux`, and `cineplay_pip`.
 
 ## Running
 

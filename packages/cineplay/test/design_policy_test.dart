@@ -3,24 +3,39 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('core package does not depend on the optional FVP backend', () {
-    final pubspec = File('pubspec.yaml').readAsStringSync();
-    expect(
-      pubspec,
-      isNot(matches(RegExp(r'^\s*fvp\s*:', multiLine: true))),
-      reason: 'FVP must remain in the optional cineplay_fvp adapter',
+  test('all player packages stay free of retired native runtimes', () {
+    final retired = RegExp(
+      r'^\s*(?:fvp|cineplay_fvp|mdk)\s*:',
+      multiLine: true,
     );
-
-    final coreSources = Directory('lib')
-        .listSync(recursive: true)
-        .whereType<File>()
-        .where((file) => file.path.endsWith('.dart'));
-    for (final file in coreSources) {
+    for (final root in [
+      '.',
+      'example',
+      '../cineplay_pip',
+      '../cineplay_linux',
+    ]) {
       expect(
-        file.readAsStringSync(),
-        isNot(contains('package:fvp/')),
-        reason: '${file.path} imports the optional FVP backend',
+        File('$root/pubspec.yaml').readAsStringSync(),
+        isNot(matches(retired)),
+        reason: root,
       );
+      for (final file
+          in Directory('$root/lib')
+              .listSync(recursive: true)
+              .whereType<File>()
+              .where((f) => f.path.endsWith('.dart'))) {
+        expect(
+          file.readAsStringSync(),
+          isNot(
+            matches(
+              RegExp(
+                r'package:(?:cineplay_fvp|fvp|mdk)/|fvp_picture_in_picture',
+              ),
+            ),
+          ),
+          reason: file.path,
+        );
+      }
     }
   });
 
